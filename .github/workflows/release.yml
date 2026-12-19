@@ -5,6 +5,20 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag to rebuild (vX.Y.Z)
+        required: true
+        type: string
+      platform:
+        description: Packages to rebuild
+        required: true
+        default: all
+        type: choice
+        options: [all, linux, mac, win]
+
+env:
+  RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
 
 permissions:
   contents: write
@@ -14,8 +28,18 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Check manual rebuild target
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          test "$(gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -30,9 +54,8 @@ jobs:
         run: pnpm install --no-frozen-lockfile
 
       - name: Set version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          VERSION="${GITHUB_REF#refs/tags/v}"
+          VERSION="${RELEASE_TAG#v}"
           pnpm pkg set version="$VERSION"
 
       - name: Build app
@@ -49,6 +72,7 @@ jobs:
 
   release-mac:
     needs: build
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'mac'
     # Single job builds BOTH arm64 and x64 in one electron-builder invocation.
     # Reason: when arches are split into separate jobs each running `--publish always`,
     # each upload OVERWRITES latest-mac.yml — so the final yml only lists one arch
@@ -60,6 +84,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
 
       - name: Download dist artifact
         uses: actions/download-artifact@v4
@@ -84,9 +110,8 @@ jobs:
         run: pnpm install --no-frozen-lockfile
 
       - name: Set version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          VERSION="${GITHUB_REF#refs/tags/v}"
+          VERSION="${RELEASE_TAG#v}"
           pnpm pkg set version="$VERSION"
 
       - name: Build app
@@ -129,7 +154,7 @@ jobs:
             exit 1
           fi
           echo "OK: all macOS artifacts have arch suffix"
-          ls -la release/ | grep -E '\.(dmg|zip)$' || true
+          printf '%s\n' release/*.dmg release/*.zip
 
       - name: Verify latest-mac.yml lists BOTH arm64 and x64
         run: |
@@ -168,11 +193,14 @@ jobs:
 
   release-win:
     needs: build
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'win'
     runs-on: windows-latest
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
 
       - name: Download dist artifact
         uses: actions/download-artifact@v4
@@ -197,10 +225,9 @@ jobs:
         run: pnpm install --no-frozen-lockfile
 
       - name: Set version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
-          VERSION="${GITHUB_REF#refs/tags/v}"
+          VERSION="${RELEASE_TAG#v}"
           pnpm pkg set version="$VERSION"
 
       - name: Build app (Windows)
@@ -220,11 +247,15 @@ jobs:
 
   release-linux:
     needs: build
-    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux'
+    # The bundled fpm fails to build RPMs with rpm 6 on Ubuntu 26.04.
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
 
       - name: Download dist artifact
         uses: actions/download-artifact@v4
@@ -254,9 +285,8 @@ jobs:
         run: pnpm install --no-frozen-lockfile
 
       - name: Set version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          VERSION="${GITHUB_REF#refs/tags/v}"
+          VERSION="${RELEASE_TAG#v}"
           pnpm pkg set version="$VERSION"
 
       - name: Build app (Linux)
