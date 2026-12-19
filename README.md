@@ -165,6 +165,12 @@ System notifications for `.env` access, tool errors, high token usage, and custo
 
 ---
 
+### Local session archive
+
+In the desktop app, choose **Settings → General → Session archive** to keep a local copy for 90 days, one year or ten years. The default is **Off**. The app checks top-level session JSONL files in `~/.claude/projects/` on enable, at startup and every 15 minutes while running. Custom roots and SSH files are excluded.
+
+**Open folder** reveals the plaintext copies. Keep this folder private. Once the source is gone, copies expire based on the last backup date. Turning the archive off stops copying and expiration. It leaves existing copies in place. [Claude Code retention and recovery](https://claude-dev.tools/docs/log-locations#keep-session-history) · [30 Claude Code tips](https://claude-dev.tools/docs/claude-code-tips).
+
 ## Not a Wrapper
 
 claude-devtools does **not** wrap, modify, or interfere with Claude Code. It reads session logs that already exist on your machine. Works with sessions from the terminal, IDEs, or any tool that uses Claude Code.
@@ -180,16 +186,21 @@ docker compose up
 # Open http://localhost:3456
 ```
 
-Or manually:
+Compose keeps Claude data read-only and writes settings to `.claude-devtools-state/` next to the Compose file. Set `CLAUDE_DEVTOOLS_STATE_DIR` to use another host directory. To reuse existing settings, copy `~/.claude/claude-devtools-config.json` into that directory before starting Compose.
+
+To run the image directly, give it a writable volume for settings.
 
 ```bash
 docker build -t claude-devtools .
-docker run -p 3456:3456 -v ~/.claude:/data/.claude:ro claude-devtools
+docker run -p 127.0.0.1:3456:3456 -v ~/.claude:/data/.claude:ro \
+  -v devtools-state:/data/state \
+  -e CLAUDE_DEVTOOLS_CONFIG_PATH=/data/state/claude-devtools-config.json claude-devtools
 ```
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `CLAUDE_ROOT` | `~/.claude` | Path to the `.claude` data directory |
+| `CLAUDE_DEVTOOLS_CONFIG_PATH` | `<Claude root>/claude-devtools-config.json` | Override the settings file path |
 | `HOST` | `0.0.0.0` | Bind address |
 | `PORT` | `3456` | Listen port |
 

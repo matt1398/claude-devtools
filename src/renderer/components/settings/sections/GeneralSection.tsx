@@ -12,6 +12,8 @@ import { Check, Copy, FolderOpen, Laptop, Loader2, RotateCcw } from 'lucide-reac
 
 import { SettingRow, SettingsSectionHeader, SettingsSelect, SettingsToggle } from '../components';
 
+import { ArchiveSetting } from './ArchiveSetting';
+
 import type { SafeConfig } from '../hooks/useSettingsConfig';
 import type { ClaudeRootInfo, WslClaudeRootCandidate } from '@shared/types';
 import type { HttpServerStatus } from '@shared/types/api';
@@ -412,6 +414,10 @@ export const GeneralSection = ({
               </button>
             )}
           </div>
+
+          {api.config.sessionArchive && (
+            <ArchiveSetting customRoot={isCustomClaudeRoot} archive={api.config.sessionArchive} />
+          )}
 
           {claudeRootError && (
             <div className="rounded-md border border-red-500/20 bg-red-500/10 px-4 py-3">

@@ -82,6 +82,8 @@ export interface NotificationsAPI {
  * Config API exposed via preload.
  */
 export interface ConfigAPI {
+  /** Desktop only. Read status, set the retention period, or reveal the local archive. */
+  sessionArchive?: (action?: number | 'open') => Promise<{ days: number; failed: boolean }>;
   get: () => Promise<AppConfig>;
   update: (section: string, data: object) => Promise<AppConfig>;
   addIgnoreRegex: (pattern: string) => Promise<AppConfig>;

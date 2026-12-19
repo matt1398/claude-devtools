@@ -54,6 +54,7 @@ export const CONFIG_SELECT_FOLDERS = 'config:selectFolders';
 export const CONFIG_SELECT_CLAUDE_ROOT_FOLDER = 'config:selectClaudeRootFolder';
 
 /** Get effective/default Claude root folder info */
+export const CONFIG_SESSION_ARCHIVE = 'config:sessionArchive';
 export const CONFIG_GET_CLAUDE_ROOT_INFO = 'config:getClaudeRootInfo';
 
 /** Find WSL Claude root candidates (Windows only) */

@@ -56,6 +56,7 @@ import {
   CONFIG_REMOVE_TRIGGER,
   CONFIG_SELECT_CLAUDE_ROOT_FOLDER,
   CONFIG_SELECT_FOLDERS,
+  CONFIG_SESSION_ARCHIVE,
   CONFIG_SNOOZE,
   CONFIG_TEST_TRIGGER,
   CONFIG_UNHIDE_SESSION,
@@ -305,6 +306,8 @@ const electronAPI: ElectronAPI = {
         CONFIG_SELECT_CLAUDE_ROOT_FOLDER
       );
     },
+    sessionArchive: (action) =>
+      invokeIpcWithResult<{ days: number; failed: boolean }>(CONFIG_SESSION_ARCHIVE, action),
     getClaudeRootInfo: async (): Promise<ClaudeRootInfo> => {
       return invokeIpcWithResult<ClaudeRootInfo>(CONFIG_GET_CLAUDE_ROOT_INFO);
     },

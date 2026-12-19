@@ -17,11 +17,12 @@
  * - config:testTrigger: Test a trigger against historical session data
  */
 
+import { SessionArchive } from '@main/services/infrastructure/SessionArchive';
 import { getAutoDetectedClaudeBasePath, getClaudeBasePath } from '@main/utils/pathDecoder';
 import { getErrorMessage } from '@shared/utils/errorHandling';
 import { createLogger } from '@shared/utils/logger';
 import { execFile } from 'child_process';
-import { BrowserWindow, dialog, type IpcMain, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, type IpcMain, type IpcMainInvokeEvent, shell } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import { promisify } from 'util';
@@ -51,6 +52,7 @@ const execFileAsync = promisify(execFile);
 
 // Get singleton instance
 const configManager = ConfigManager.getInstance();
+let archiveTimer: NodeJS.Timeout | undefined;
 let onClaudeRootPathUpdated: ((claudeRootPath: string | null) => Promise<void> | void) | null =
   null;
 
@@ -78,6 +80,36 @@ export function initializeConfigHandlers(
  * Registers all config-related IPC handlers.
  */
 export function registerConfigHandlers(ipcMain: IpcMain): void {
+  // Only the local desktop can opt in. Never follow SSH or custom root changes.
+  const root = getAutoDetectedClaudeBasePath();
+  const archive = new SessionArchive(
+    path.join(root, 'projects'),
+    path.join(app.getPath('userData'), 'session-archive')
+  );
+  const sync = (): void => {
+    if (getClaudeBasePath() === root) void archive.sync();
+  };
+  sync();
+  archiveTimer = setInterval(sync, 15 * 60_000);
+  archiveTimer.unref();
+  ipcMain.handle('config:sessionArchive', async (_event, action: unknown) => {
+    try {
+      if (action === 'open') {
+        await archive.ensureFolder();
+        const error = await shell.openPath(archive.folder);
+        if (error) throw new Error(error);
+      } else if (action !== undefined) {
+        if (typeof action !== 'number' || (action !== 0 && getClaudeBasePath() !== root))
+          throw new Error('Select the default local Claude root first.');
+        await archive.configure(action);
+        sync();
+      }
+      return { success: true, data: await archive.status() };
+    } catch (error) {
+      return { success: false, error: getErrorMessage(error) };
+    }
+  });
+
   // Get full configuration
   ipcMain.handle('config:get', handleGetConfig);
 
@@ -599,7 +631,6 @@ async function handleOpenInEditor(_event: IpcMainInvokeEvent): Promise<ConfigRes
     }
 
     // Fallback: open with system default
-    const { shell } = await import('electron');
     const errorMessage = await shell.openPath(configPath);
     if (errorMessage) {
       return { success: false, error: errorMessage };
@@ -1059,6 +1090,8 @@ async function handleUnhideSessions(
  * Should be called when shutting down.
  */
 export function removeConfigHandlers(ipcMain: IpcMain): void {
+  clearInterval(archiveTimer);
+  ipcMain.removeHandler('config:sessionArchive');
   ipcMain.removeHandler('config:get');
   ipcMain.removeHandler('config:update');
   ipcMain.removeHandler('config:addIgnoreRegex');

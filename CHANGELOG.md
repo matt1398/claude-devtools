@@ -9,7 +9,6 @@ For the full list of merged PRs per release, see [GitHub Releases](https://githu
 ## [Unreleased]
 
 ### Added
-- `general.autoExpandAIGroups` setting: automatically expands all AI response groups when opening a transcript or when new AI responses arrive in a live session. Defaults to off. Persists across restarts.
 - Strict IPC input validation guards for project / session / subagent / search limits.
 - `get-waterfall-data` IPC endpoint implementation.
 - Cross-platform path normalization in renderer path resolvers.
@@ -28,6 +27,24 @@ For the full list of merged PRs per release, see [GitHub Releases](https://githu
 - Lint violations in navigation and markdown / subagent UI components.
 - Test mock drift causing runtime errors in test output.
 - Multiple Windows path handling edge cases.
+
+## [0.6.0] — 2026-12-19
+
+### Added
+- Keep a local copy of desktop sessions for 90 days, one year or ten years in Settings → General → Session archive. Off by default.
+- Copy tool results and intermediate assistant text on hover (#200).
+- Keep AI response groups expanded across sessions with `general.autoExpandAIGroups` (#173).
+- Set the Compose host port with `PORT` (#146). The standalone server prints its URL at startup (#205).
+
+### Fixed
+- Show subagents spawned by Claude Code's renamed `Agent` tool alongside older `Task` calls (#238).
+- Persist Docker Compose settings on a writable mount while keeping Claude data read-only (#251, thanks @xizhilanre).
+- Restore the focused test commands for chunk building and message classification (#247).
+
+## [0.5.0] — 2026-05-13
+
+- Browse project memory files and follow internal links in the memory viewer (#197, #198).
+- Order sidebar sessions by their last update (#193).
 
 ## [0.4.16] — 2026-05-06
 
