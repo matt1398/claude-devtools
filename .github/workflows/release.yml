@@ -55,7 +55,7 @@ jobs:
     # and electron-updater silently routes the wrong-arch dmg to users (arm64 users
     # get x64 → Rosetta penalty). Building both in one invocation produces a single
     # latest-mac.yml that lists both arches, so auto-update routes correctly.
-    runs-on: macos-14   # arm64 runner; macOS supports x64 cross-build natively
+    runs-on: macos-15   # arm64 runner; macOS supports x64 cross-build natively
 
     steps:
       - name: Checkout
