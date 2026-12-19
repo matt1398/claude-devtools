@@ -170,26 +170,27 @@ jobs:
           grep -q -- '-x64\.dmg'   "$YML" || { echo "::error::latest-mac.yml missing x64 dmg entry — x64 users will receive arm64 build"; exit 1; }
           echo "OK: latest-mac.yml lists both arm64 and x64"
 
-      - name: Verify each dmg's binary matches its arch suffix
+      - name: Verify each DMG's architecture and code signature
         run: |
           set -euo pipefail
-          fail=0
-          for dmg in release/*-arm64.dmg release/*-x64.dmg; do
-            [ -e "$dmg" ] || continue
-            expected=$([[ "$dmg" == *"-arm64.dmg" ]] && echo arm64 || echo x86_64)
-            mount=$(hdiutil attach "$dmg" -nobrowse -readonly | tail -1 | awk '{print $NF}')
-            bin="$mount/claude-devtools.app/Contents/MacOS/claude-devtools"
-            if [ -f "$bin" ]; then
-              actual=$(file "$bin")
+          for arch in arm64 x64; do
+            (
+              dmg="release/claude-devtools-${RELEASE_TAG#v}-$arch.dmg"
+              expected=arm64
+              if [[ "$arch" == x64 ]]; then expected=x86_64; fi
+              volume=$(mktemp -d)
+              hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$volume" -quiet
+              trap 'hdiutil detach "$volume" -quiet' EXIT
+              app="$volume/claude-devtools.app"
+              actual=$(lipo -archs "$app/Contents/MacOS/claude-devtools")
               echo "$dmg -> $actual"
-              echo "$actual" | grep -q "$expected" || { echo "::error::$dmg has wrong binary arch (expected $expected)"; fail=1; }
-            else
-              echo "::warning::no binary at $bin"
-            fi
-            hdiutil detach "$mount" -quiet || true
+              if [[ "$actual" != "$expected" ]]; then
+                echo "::error::$dmg has wrong binary architecture (expected $expected)"
+                exit 1
+              fi
+              codesign --verify --deep --strict "$app"
+            )
           done
-          [ "$fail" = 0 ] || exit 1
-          echo "OK: each dmg's binary matches its arch suffix"
 
   release-win:
     needs: build
