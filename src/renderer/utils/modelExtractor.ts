@@ -73,16 +73,16 @@ export function extractSubagentModels(
   const uniqueModels = new Map<string, ModelInfo>();
 
   for (const process of processes) {
-    // Find first assistant message with a valid model
-    const assistantMsg = process.messages?.find(
-      (m) => m.type === 'assistant' && m.model && m.model !== '<synthetic>'
-    );
+    for (const message of process.messages ?? []) {
+      if (message.type !== 'assistant') continue;
 
-    if (assistantMsg?.model) {
-      const modelInfo = parseModelString(assistantMsg.model);
-      if (modelInfo && modelInfo.name !== mainModel?.name) {
+      const modelInfo = parseModelString(message.model);
+      if (!modelInfo) continue;
+
+      if (modelInfo.name !== mainModel?.name) {
         uniqueModels.set(modelInfo.name, modelInfo);
       }
+      break;
     }
   }
 

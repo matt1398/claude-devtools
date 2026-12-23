@@ -1,0 +1,5 @@
+{"type":"user","uuid":"u1","timestamp":"2026-01-01T00:00:00.000Z","gitBranch":"feature/test","message":{"role":"user","content":"hello world"},"isMeta":false}
+{"type":"assistant","uuid":"a1","timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"assistant","model":"<synthetic>","content":[{"type":"thinking","thinking":"thinking..."}]}}
+{"type":"assistant","uuid":"a2","timestamp":"2026-01-01T00:00:02.000Z","message":{"role":"assistant","model":"custom-unknown","content":[{"type":"thinking","thinking":"thinking..."}]}}
+{"type":"assistant","uuid":"a3","timestamp":"2026-01-01T00:00:03.000Z","message":{"role":"assistant","model":"MiniMax-M4","content":[{"type":"thinking","thinking":"thinking..."}]}}
+{"type":"assistant","uuid":"a4","timestamp":"2026-01-01T00:00:04.000Z","message":{"role":"assistant","model":"MiniMax-M3","content":[{"type":"thinking","thinking":"thinking..."}]}}

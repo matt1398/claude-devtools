@@ -1,6 +1,4 @@
-import * as fs from 'fs';
-import * as os from 'os';
-import * as path from 'path';
+import { resolve } from 'path';
 import { describe, expect, it } from 'vitest';
 
 import { analyzeSessionFileMetadata, calculateMetrics } from '../../../src/main/utils/jsonl';
@@ -138,49 +136,17 @@ describe('jsonl', () => {
 
   describe('analyzeSessionFileMetadata', () => {
     it('should extract first message, count, ongoing state, and git branch in one pass', async () => {
-      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jsonl-meta-'));
-      try {
-        const filePath = path.join(tempDir, 'session.jsonl');
-        const lines = [
-          JSON.stringify({
-            type: 'user',
-            uuid: 'u1',
-            timestamp: '2026-01-01T00:00:00.000Z',
-            gitBranch: 'feature/test',
-            message: { role: 'user', content: 'hello world' },
-            isMeta: false,
-          }),
-          JSON.stringify({
-            type: 'assistant',
-            uuid: 'a1',
-            timestamp: '2026-01-01T00:00:01.000Z',
-            message: {
-              role: 'assistant',
-              content: [{ type: 'thinking', thinking: 'thinking...' }],
-            },
-          }),
-        ];
-        fs.writeFileSync(filePath, `${lines.join('\n')}\n`, 'utf8');
+      const filePath = resolve(
+        __dirname,
+        '../../fixtures/project/session/subagents/agent-models.jsonl'
+      );
+      const result = await analyzeSessionFileMetadata(filePath);
 
-        const result = await analyzeSessionFileMetadata(filePath);
-
-        expect(result.firstUserMessage?.text).toBe('hello world');
-        expect(result.firstUserMessage?.timestamp).toBe('2026-01-01T00:00:00.000Z');
-        expect(result.messageCount).toBe(2);
-        expect(result.isOngoing).toBe(true);
-        expect(result.gitBranch).toBe('feature/test');
-      } finally {
-        try {
-          fs.rmSync(tempDir, {
-            recursive: true,
-            force: true,
-            maxRetries: 5,
-            retryDelay: 200,
-          });
-        } catch {
-          // Best-effort cleanup; ignore ENOTEMPTY on Windows when dir is in use
-        }
-      }
+      expect(result.firstUserMessage?.text).toBe('hello world');
+      expect(result.firstUserMessage?.timestamp).toBe('2026-01-01T00:00:00.000Z');
+      expect(result.messageCount).toBe(2);
+      expect(result.isOngoing).toBe(true);
+      expect(result.gitBranch).toBe('feature/test');
     });
   });
 });
