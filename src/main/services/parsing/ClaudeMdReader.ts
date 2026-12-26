@@ -102,16 +102,26 @@ async function readClaudeMdFile(
   }
 }
 
+/** Claude Code defers path-scoped rules until it accesses a matching file. */
+function isPathScopedRule(content: string): boolean {
+  const opening = /^\uFEFF?---[ \t]*\r?\n/.exec(content);
+  if (!opening) return false;
+
+  const rest = content.slice(opening[0].length);
+  const end = rest.search(/^---[ \t]*$/m);
+  return end !== -1 && /^paths[ \t]*:/m.test(rest.slice(0, end));
+}
+
 /**
- * Reads all .md files in a directory and returns combined info.
- * Used for project rules directory.
+ * Reads .md files in a rules directory and returns combined info.
  * @param dirPath - Path to the directory (supports ~ expansion)
  * @param fsProvider - Optional filesystem provider (defaults to local)
- * @returns ClaudeMdFileInfo with combined stats from all .md files
+ * @param skipFile - Exclude rules that do not contribute to the initial context
  */
 async function readDirectoryMdFiles(
   dirPath: string,
-  fsProvider: FileSystemProvider = defaultProvider
+  fsProvider: FileSystemProvider = defaultProvider,
+  skipFile?: (content: string) => boolean
 ): Promise<ClaudeMdFileInfo> {
   const expandedPath = expandTilde(dirPath);
 
@@ -137,21 +147,14 @@ async function readDirectoryMdFiles(
 
     const mdFiles = await collectMdFiles(expandedPath, fsProvider);
 
-    if (mdFiles.length === 0) {
-      return {
-        path: expandedPath,
-        exists: false,
-        charCount: 0,
-        estimatedTokens: 0,
-      };
-    }
-
     let totalCharCount = 0;
     const allContent: string[] = [];
 
     for (const filePath of mdFiles) {
       try {
         const content = await fsProvider.readFile(filePath);
+        if (skipFile?.(content)) continue;
+
         totalCharCount += content.length;
         allContent.push(content);
       } catch {
@@ -165,7 +168,8 @@ async function readDirectoryMdFiles(
 
     return {
       path: expandedPath,
-      exists: true,
+      // Unfiltered directories still report files on disk even if a read failed.
+      exists: skipFile ? allContent.length > 0 : mdFiles.length > 0,
       charCount: totalCharCount,
       estimatedTokens,
     };
@@ -284,7 +288,10 @@ export async function readAllClaudeMdFiles(
 
   // 5. Project rules: ${projectRoot}/.claude/rules/*.md
   const projectRulesPath = path.join(expandedProjectRoot, '.claude', 'rules');
-  files.set('project-rules', await readDirectoryMdFiles(projectRulesPath, fsProvider));
+  files.set(
+    'project-rules',
+    await readDirectoryMdFiles(projectRulesPath, fsProvider, isPathScopedRule)
+  );
 
   // 6. Project local: ${projectRoot}/CLAUDE.local.md
   const projectLocalPath = path.join(expandedProjectRoot, 'CLAUDE.local.md');
