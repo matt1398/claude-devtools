@@ -109,7 +109,7 @@ function isPathScopedRule(content: string): boolean {
 
   const rest = content.slice(opening[0].length);
   const end = rest.search(/^---[ \t]*$/m);
-  return end !== -1 && /^paths[ \t]*:/m.test(rest.slice(0, end));
+  return end !== -1 && /^(["']?)paths\1[ \t]*:/m.test(rest.slice(0, end));
 }
 
 /**
