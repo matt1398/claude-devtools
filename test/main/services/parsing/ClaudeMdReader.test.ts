@@ -32,6 +32,7 @@ describe('readAllClaudeMdFiles project rules', () => {
     ['empty frontmatter', '---\n---\npaths: ["src/**"]\n---'],
     ['a later Markdown block', '# Example\n---\npaths: ["src/**"]\n---'],
     ['unclosed frontmatter', '---\npaths: ["src/**"]\n'],
+    ['mismatched quoted paths', '---\n"paths\': ["src/**"]\n---\nGeneral'],
   ])('counts an always-on rule with %s', async (_, content) => {
     fs.writeFileSync(path.join(rulesDir, 'general.md'), content);
 
@@ -50,6 +51,8 @@ describe('readAllClaudeMdFiles project rules', () => {
       path.join(rulesDir, 'ui.md'),
       '---\r\ndescription: UI\r\npaths: ["ui/**"]\r\n---\r\nUI'
     );
+    fs.writeFileSync(path.join(rulesDir, 'double.md'), '---\n"paths": ["double/**"]\n---\nDouble');
+    fs.writeFileSync(path.join(rulesDir, 'single.md'), "---\n'paths': ['single/**']\n---\nSingle");
 
     const { files } = await readAllClaudeMdFiles(root);
     expect(files.get('project-rules')).toEqual({
