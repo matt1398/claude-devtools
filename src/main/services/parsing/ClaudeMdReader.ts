@@ -110,6 +110,53 @@ function isPathScopedRule(content: string): boolean {
   const rest = content.slice(opening[0].length);
   const end = rest.search(/^---[ \t]*$/m);
   if (end === -1) return false;
+  const frontmatter = rest.slice(0, end);
+
+  // A root flow mapping ({paths: [...]}) is a single YAML node; only keys at
+  // its top level count, so scan it as a whole rather than line by line.
+  if (frontmatter.trimStart().startsWith('{')) {
+    let depth = 0;
+    let quote: string | null = null;
+    let expectingKey = false;
+    for (let i = 0; i < frontmatter.length; i++) {
+      const ch = frontmatter[i];
+      if (quote) {
+        if (quote === '"' && ch === '\\') i++;
+        else if (ch === quote) {
+          if (quote === "'" && frontmatter[i + 1] === "'") i++;
+          else quote = null;
+        }
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        if (depth === 1 && expectingKey) {
+          const key = /^(['"]?)paths\1[ \t]*:/.exec(frontmatter.slice(i));
+          if (key) return true;
+          expectingKey = false;
+        }
+        quote = ch;
+      } else if (ch === '{' || ch === '[') {
+        depth++;
+        if (depth === 1) expectingKey = true;
+      } else if (ch === '}' || ch === ']') {
+        depth--;
+        if (depth === 0) break;
+      } else if (depth === 1 && ch === ',') {
+        expectingKey = true;
+      } else if (
+        depth === 1 &&
+        expectingKey &&
+        ch !== ' ' &&
+        ch !== '\t' &&
+        ch !== '\n' &&
+        ch !== '\r'
+      ) {
+        if (/^paths[ \t]*:/.test(frontmatter.slice(i))) return true;
+        expectingKey = false;
+      }
+    }
+    return false;
+  }
 
   let rootIndent: number | null = null;
   let flowDepth = 0;
@@ -133,7 +180,8 @@ function isPathScopedRule(content: string): boolean {
         continue;
       }
       if (ch === '#') break;
-      const scalarStart = prev === '' || ':,-[{'.includes(prev);
+      const scalarStart =
+        prev === '' || ':-[{'.includes(prev) || (prev === ',' && flowDepth > 0);
       if ((ch === '"' || ch === "'") && ((scalarStart && prev !== '') || flowDepth > 0)) {
         quote = ch;
       } else if ((ch === '{' || ch === '[') && (scalarStart || flowDepth > 0)) {
@@ -145,7 +193,7 @@ function isPathScopedRule(content: string): boolean {
     }
   };
 
-  for (const line of rest.slice(0, end).split(/\r?\n/)) {
+  for (const line of frontmatter.split(/\r?\n/)) {
     const trimmed = line.trimStart();
     const indent = line.length - trimmed.length;
     if (quote || flowDepth > 0) {
@@ -158,8 +206,8 @@ function isPathScopedRule(content: string): boolean {
     }
     if (!trimmed || trimmed.startsWith('#')) continue;
     rootIndent ??= indent;
-    if (indent === rootIndent && /^([\"']?)paths\1[ \t]*:/.test(trimmed)) return true;
-    if (/[:\-][ \t]*[|>][+-]?\d*[ \t]*(#.*)?$/.test(line)) blockIndent = indent;
+    if (indent === rootIndent && /^(['"]?)paths\1[ \t]*:/.test(trimmed)) return true;
+    if (/[:-][ \t]*[|>][+-]?\d*[ \t]*(#.*)?$/.test(line)) blockIndent = indent;
     else scan(line);
   }
   return false;
