@@ -109,7 +109,60 @@ function isPathScopedRule(content: string): boolean {
 
   const rest = content.slice(opening[0].length);
   const end = rest.search(/^---[ \t]*$/m);
-  return end !== -1 && /^(["']?)paths\1[ \t]*:/m.test(rest.slice(0, end));
+  if (end === -1) return false;
+
+  let rootIndent: number | null = null;
+  let flowDepth = 0;
+  let quote: string | null = null;
+  let blockIndent: number | null = null;
+
+  // Track flow collections and multiline quoted scalars so a `paths:` line
+  // inside one is not mistaken for a top-level key. Quotes and brackets only
+  // count at a scalar start, so apostrophes and brackets in plain text are
+  // left alone.
+  const scan = (line: string): void => {
+    let prev = '';
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (quote) {
+        if (quote === '"' && ch === '\\') i++;
+        else if (ch === quote) {
+          if (quote === "'" && line[i + 1] === "'") i++;
+          else quote = null;
+        }
+        continue;
+      }
+      if (ch === '#') break;
+      const scalarStart = prev === '' || ':,-[{'.includes(prev);
+      if ((ch === '"' || ch === "'") && ((scalarStart && prev !== '') || flowDepth > 0)) {
+        quote = ch;
+      } else if ((ch === '{' || ch === '[') && (scalarStart || flowDepth > 0)) {
+        flowDepth++;
+      } else if ((ch === '}' || ch === ']') && flowDepth > 0) {
+        flowDepth--;
+      }
+      if (ch !== ' ' && ch !== '\t') prev = ch;
+    }
+  };
+
+  for (const line of rest.slice(0, end).split(/\r?\n/)) {
+    const trimmed = line.trimStart();
+    const indent = line.length - trimmed.length;
+    if (quote || flowDepth > 0) {
+      scan(line);
+      continue;
+    }
+    if (blockIndent !== null) {
+      if (!trimmed || indent > blockIndent) continue;
+      blockIndent = null;
+    }
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    rootIndent ??= indent;
+    if (indent === rootIndent && /^([\"']?)paths\1[ \t]*:/.test(trimmed)) return true;
+    if (/[:\-][ \t]*[|>][+-]?\d*[ \t]*(#.*)?$/.test(line)) blockIndent = indent;
+    else scan(line);
+  }
+  return false;
 }
 
 /**
