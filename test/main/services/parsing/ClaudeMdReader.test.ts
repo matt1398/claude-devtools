@@ -35,6 +35,7 @@ describe('readAllClaudeMdFiles project rules', () => {
     ['mismatched quoted paths', '---\n"paths\': ["src/**"]\n---\nGeneral'],
     ['paths nested in a flow mapping', '---\nmetadata: {\npaths: ["src/**"]\n}\n---\nGeneral'],
     ['paths in a multiline quoted description', '---\ndescription: "line one\npaths: not a key"\n---\nGeneral'],
+    ['paths nested in a root flow mapping', '---\n{metadata: {paths: ["src/**"]}}\n---\nGeneral'],
   ])('counts an always-on rule with %s', async (_, content) => {
     fs.writeFileSync(path.join(rulesDir, 'general.md'), content);
 
@@ -57,6 +58,11 @@ describe('readAllClaudeMdFiles project rules', () => {
     fs.writeFileSync(path.join(rulesDir, 'single.md'), "---\n'paths': ['single/**']\n---\nSingle");
     fs.writeFileSync(path.join(rulesDir, 'indented.md'), '---\n  paths: ["indented/**"]\n---\nIndented');
     fs.writeFileSync(path.join(rulesDir, 'bom.md'), '\uFEFF---\npaths: ["bom/**"]\n---\nBom');
+    fs.writeFileSync(path.join(rulesDir, 'flow.md'), '---\n{paths: ["flow/**"]}\n---\nFlow');
+    fs.writeFileSync(
+      path.join(rulesDir, 'comma.md'),
+      '---\ndescription: foo,"bar\npaths: ["comma/**"]\n---\nComma'
+    );
 
     const { files } = await readAllClaudeMdFiles(root);
     expect(files.get('project-rules')).toEqual({
