@@ -36,6 +36,14 @@ describe('readAllClaudeMdFiles project rules', () => {
     ['paths nested in a flow mapping', '---\nmetadata: {\npaths: ["src/**"]\n}\n---\nGeneral'],
     ['paths in a multiline quoted description', '---\ndescription: "line one\npaths: not a key"\n---\nGeneral'],
     ['paths nested in a root flow mapping', '---\n{metadata: {paths: ["src/**"]}}\n---\nGeneral'],
+    [
+      'paths quoted after an apostrophe in a root flow mapping',
+      "---\n{description: don't, other: 'example, paths: [src/**]'}\n---\nGeneral",
+    ],
+    [
+      'paths in a comment in a root flow mapping',
+      '---\n{description: General # example, paths: [src/**]\n}\n---\nGeneral',
+    ],
   ])('counts an always-on rule with %s', async (_, content) => {
     fs.writeFileSync(path.join(rulesDir, 'general.md'), content);
 
@@ -59,6 +67,10 @@ describe('readAllClaudeMdFiles project rules', () => {
     fs.writeFileSync(path.join(rulesDir, 'indented.md'), '---\n  paths: ["indented/**"]\n---\nIndented');
     fs.writeFileSync(path.join(rulesDir, 'bom.md'), '\uFEFF---\npaths: ["bom/**"]\n---\nBom');
     fs.writeFileSync(path.join(rulesDir, 'flow.md'), '---\n{paths: ["flow/**"]}\n---\nFlow');
+    fs.writeFileSync(
+      path.join(rulesDir, 'comment-flow.md'),
+      '---\n# note\n{paths: ["comment/**"]}\n---\nCommentFlow'
+    );
     fs.writeFileSync(
       path.join(rulesDir, 'comma.md'),
       '---\ndescription: foo,"bar\npaths: ["comma/**"]\n---\nComma'
