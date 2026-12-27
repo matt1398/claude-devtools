@@ -110,7 +110,8 @@ function isPathScopedRule(content: string): boolean {
   const rest = content.slice(opening[0].length);
   const end = rest.search(/^---[ \t]*$/m);
   if (end === -1) return false;
-  const frontmatter = rest.slice(0, end);
+  // Leading blank and comment lines do not change the root node.
+  const frontmatter = rest.slice(0, end).replace(/^(?:[ \t]*(?:#[^\r\n]*)?\r?\n)*/, '');
 
   // A root flow mapping ({paths: [...]}) is a single YAML node; only keys at
   // its top level count, so scan it as a whole rather than line by line.
@@ -118,23 +119,37 @@ function isPathScopedRule(content: string): boolean {
     let depth = 0;
     let quote: string | null = null;
     let expectingKey = false;
+    let prev = '';
     for (let i = 0; i < frontmatter.length; i++) {
       const ch = frontmatter[i];
       if (quote) {
         if (quote === '"' && ch === '\\') i++;
         else if (ch === quote) {
           if (quote === "'" && frontmatter[i + 1] === "'") i++;
-          else quote = null;
+          else {
+            quote = null;
+            prev = ch;
+          }
         }
         continue;
       }
+      // A comment runs to the end of the line; a `#` glued to a plain scalar
+      // (C#, a URL fragment) is part of the scalar, not a comment.
+      if (ch === '#' && i > 0 && ' \t\r\n{[,?'.includes(frontmatter[i - 1])) {
+        while (i < frontmatter.length && frontmatter[i] !== '\n') i++;
+        continue;
+      }
       if (ch === '"' || ch === "'") {
-        if (depth === 1 && expectingKey) {
-          const key = /^(['"]?)paths\1[ \t]*:/.exec(frontmatter.slice(i));
-          if (key) return true;
-          expectingKey = false;
+        // Quotes only open a scalar at a scalar boundary; an apostrophe in
+        // a plain scalar (don't) or a quote mid-scalar is literal text.
+        if (prev !== '' && '{[,?:'.includes(prev)) {
+          if (depth === 1 && expectingKey) {
+            const key = /^(['"]?)paths\1[ \t]*:/.exec(frontmatter.slice(i));
+            if (key) return true;
+            expectingKey = false;
+          }
+          quote = ch;
         }
-        quote = ch;
       } else if (ch === '{' || ch === '[') {
         depth++;
         if (depth === 1) expectingKey = true;
@@ -154,6 +169,7 @@ function isPathScopedRule(content: string): boolean {
         if (/^paths[ \t]*:/.test(frontmatter.slice(i))) return true;
         expectingKey = false;
       }
+      if (ch !== ' ' && ch !== '\t' && ch !== '\n' && ch !== '\r') prev = ch;
     }
     return false;
   }
