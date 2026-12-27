@@ -102,16 +102,143 @@ async function readClaudeMdFile(
   }
 }
 
+/** Claude Code defers path-scoped rules until it accesses a matching file. */
+function isPathScopedRule(content: string): boolean {
+  const opening = /^\uFEFF?---[ \t]*\r?\n/.exec(content);
+  if (!opening) return false;
+
+  const rest = content.slice(opening[0].length);
+  const end = rest.search(/^---[ \t]*$/m);
+  if (end === -1) return false;
+  // Leading blank and comment lines do not change the root node.
+  const frontmatter = rest.slice(0, end).replace(/^(?:[ \t]*(?:#[^\r\n]*)?\r?\n)*/, '');
+
+  // A root flow mapping ({paths: [...]}) is a single YAML node; only keys at
+  // its top level count, so scan it as a whole rather than line by line.
+  if (frontmatter.trimStart().startsWith('{')) {
+    let depth = 0;
+    let quote: string | null = null;
+    let expectingKey = false;
+    let prev = '';
+    for (let i = 0; i < frontmatter.length; i++) {
+      const ch = frontmatter[i];
+      if (quote) {
+        if (quote === '"' && ch === '\\') i++;
+        else if (ch === quote) {
+          if (quote === "'" && frontmatter[i + 1] === "'") i++;
+          else {
+            quote = null;
+            prev = ch;
+          }
+        }
+        continue;
+      }
+      // A comment runs to the end of the line; a `#` glued to a plain scalar
+      // (C#, a URL fragment) is part of the scalar, not a comment.
+      if (ch === '#' && i > 0 && ' \t\r\n{[,?'.includes(frontmatter[i - 1])) {
+        while (i < frontmatter.length && frontmatter[i] !== '\n') i++;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        // Quotes only open a scalar at a scalar boundary; an apostrophe in
+        // a plain scalar (don't) or a quote mid-scalar is literal text.
+        if (prev !== '' && '{[,?:'.includes(prev)) {
+          if (depth === 1 && expectingKey) {
+            const key = /^(['"]?)paths\1[ \t]*:/.exec(frontmatter.slice(i));
+            if (key) return true;
+            expectingKey = false;
+          }
+          quote = ch;
+        }
+      } else if (ch === '{' || ch === '[') {
+        depth++;
+        if (depth === 1) expectingKey = true;
+      } else if (ch === '}' || ch === ']') {
+        depth--;
+        if (depth === 0) break;
+      } else if (depth === 1 && ch === ',') {
+        expectingKey = true;
+      } else if (
+        depth === 1 &&
+        expectingKey &&
+        ch !== ' ' &&
+        ch !== '\t' &&
+        ch !== '\n' &&
+        ch !== '\r'
+      ) {
+        if (/^paths[ \t]*:/.test(frontmatter.slice(i))) return true;
+        expectingKey = false;
+      }
+      if (ch !== ' ' && ch !== '\t' && ch !== '\n' && ch !== '\r') prev = ch;
+    }
+    return false;
+  }
+
+  let rootIndent: number | null = null;
+  let flowDepth = 0;
+  let quote: string | null = null;
+  let blockIndent: number | null = null;
+
+  // Track flow collections and multiline quoted scalars so a `paths:` line
+  // inside one is not mistaken for a top-level key. Quotes and brackets only
+  // count at a scalar start, so apostrophes and brackets in plain text are
+  // left alone.
+  const scan = (line: string): void => {
+    let prev = '';
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (quote) {
+        if (quote === '"' && ch === '\\') i++;
+        else if (ch === quote) {
+          if (quote === "'" && line[i + 1] === "'") i++;
+          else quote = null;
+        }
+        continue;
+      }
+      if (ch === '#') break;
+      const scalarStart =
+        prev === '' || ':-[{'.includes(prev) || (prev === ',' && flowDepth > 0);
+      if ((ch === '"' || ch === "'") && ((scalarStart && prev !== '') || flowDepth > 0)) {
+        quote = ch;
+      } else if ((ch === '{' || ch === '[') && (scalarStart || flowDepth > 0)) {
+        flowDepth++;
+      } else if ((ch === '}' || ch === ']') && flowDepth > 0) {
+        flowDepth--;
+      }
+      if (ch !== ' ' && ch !== '\t') prev = ch;
+    }
+  };
+
+  for (const line of frontmatter.split(/\r?\n/)) {
+    const trimmed = line.trimStart();
+    const indent = line.length - trimmed.length;
+    if (quote || flowDepth > 0) {
+      scan(line);
+      continue;
+    }
+    if (blockIndent !== null) {
+      if (!trimmed || indent > blockIndent) continue;
+      blockIndent = null;
+    }
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    rootIndent ??= indent;
+    if (indent === rootIndent && /^(['"]?)paths\1[ \t]*:/.test(trimmed)) return true;
+    if (/[:-][ \t]*[|>][+-]?\d*[ \t]*(#.*)?$/.test(line)) blockIndent = indent;
+    else scan(line);
+  }
+  return false;
+}
+
 /**
- * Reads all .md files in a directory and returns combined info.
- * Used for project rules directory.
+ * Reads .md files in a rules directory and returns combined info.
  * @param dirPath - Path to the directory (supports ~ expansion)
  * @param fsProvider - Optional filesystem provider (defaults to local)
- * @returns ClaudeMdFileInfo with combined stats from all .md files
+ * @param skipFile - Exclude rules that do not contribute to the initial context
  */
 async function readDirectoryMdFiles(
   dirPath: string,
-  fsProvider: FileSystemProvider = defaultProvider
+  fsProvider: FileSystemProvider = defaultProvider,
+  skipFile?: (content: string) => boolean
 ): Promise<ClaudeMdFileInfo> {
   const expandedPath = expandTilde(dirPath);
 
@@ -137,21 +264,14 @@ async function readDirectoryMdFiles(
 
     const mdFiles = await collectMdFiles(expandedPath, fsProvider);
 
-    if (mdFiles.length === 0) {
-      return {
-        path: expandedPath,
-        exists: false,
-        charCount: 0,
-        estimatedTokens: 0,
-      };
-    }
-
     let totalCharCount = 0;
     const allContent: string[] = [];
 
     for (const filePath of mdFiles) {
       try {
         const content = await fsProvider.readFile(filePath);
+        if (skipFile?.(content)) continue;
+
         totalCharCount += content.length;
         allContent.push(content);
       } catch {
@@ -165,7 +285,8 @@ async function readDirectoryMdFiles(
 
     return {
       path: expandedPath,
-      exists: true,
+      // Unfiltered directories still report files on disk even if a read failed.
+      exists: skipFile ? allContent.length > 0 : mdFiles.length > 0,
       charCount: totalCharCount,
       estimatedTokens,
     };
@@ -284,7 +405,10 @@ export async function readAllClaudeMdFiles(
 
   // 5. Project rules: ${projectRoot}/.claude/rules/*.md
   const projectRulesPath = path.join(expandedProjectRoot, '.claude', 'rules');
-  files.set('project-rules', await readDirectoryMdFiles(projectRulesPath, fsProvider));
+  files.set(
+    'project-rules',
+    await readDirectoryMdFiles(projectRulesPath, fsProvider, isPathScopedRule)
+  );
 
   // 6. Project local: ${projectRoot}/CLAUDE.local.md
   const projectLocalPath = path.join(expandedProjectRoot, 'CLAUDE.local.md');
