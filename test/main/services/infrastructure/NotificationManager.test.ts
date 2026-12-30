@@ -7,9 +7,12 @@ import { NotificationManager } from '@main/services/infrastructure/NotificationM
 import { parseJsonlLine } from '@main/utils/jsonl';
 
 vi.mock('electron', () => ({
-  Notification: Object.assign(vi.fn(() => ({ on: vi.fn(), show: vi.fn() })), {
-    isSupported: () => true,
-  }),
+  Notification: Object.assign(
+    vi.fn(() => ({ on: vi.fn(), show: vi.fn() })),
+    {
+      isSupported: () => true,
+    }
+  ),
 }));
 
 vi.mock('fs', async (importOriginal) => ({
@@ -28,11 +31,26 @@ vi.mock('@main/services/infrastructure/ConfigManager', () => ({
   },
 }));
 
+// Envelope shape from daaain/claude-code-log@a0e6cc4549b9c259b876b078c0fb499ee638e765,
+// test/test_data/real_projects (JSONL blob 60284ef71cf5, line 53). All values are synthetic.
+const toolResultEnvelope = {
+  parentUuid: 'fixture-parent',
+  isSidechain: false,
+  userType: 'external',
+  cwd: '/project',
+  sessionId: 'session',
+  version: '2.0.0',
+  gitBranch: 'test-branch',
+  type: 'user',
+  uuid: 'fixture-result',
+  timestamp: '2026-01-01T00:00:00.000Z',
+  toolUseResult: 'Tool execution failed',
+};
+
 function detect(content: string | unknown[], toolUseId = 'call') {
   const message = parseJsonlLine(
     JSON.stringify({
-      type: 'user',
-      uuid: 'result',
+      ...toolResultEnvelope,
       message: {
         role: 'user',
         content: [{ type: 'tool_result', tool_use_id: toolUseId, is_error: true, content }],
@@ -50,7 +68,7 @@ function detect(content: string | unknown[], toolUseId = 'call') {
       requireError: true,
     },
     new Map(),
-    'session',
+    toolResultEnvelope.sessionId,
     '-project',
     'session.jsonl',
     1
@@ -62,7 +80,7 @@ describe('tool result error notifications', () => {
     vi.clearAllMocks();
   });
 
-  it('unwraps the inbox and native notification without changing the detected message', async () => {
+  it('uses tool_result content rather than toolUseResult for inbox and native alerts', async () => {
     const raw = '<tool_use_error>File has not been read yet.</tool_use_error>';
     const error = detect(raw);
     const stored = await new NotificationManager().addError(error);
@@ -87,7 +105,9 @@ describe('tool result error notifications', () => {
     const error = detect(`<tool_use_error>${body}</tool_use_error>`);
     const stored = await new NotificationManager().addError(error);
     expect(stored?.message).toBe(`${body.slice(0, 500)}...`);
-    expect(Notification).toHaveBeenCalledWith(expect.objectContaining({ body: body.slice(0, 200) }));
+    expect(Notification).toHaveBeenCalledWith(
+      expect.objectContaining({ body: body.slice(0, 200) })
+    );
   });
 
   it.each([
@@ -100,6 +120,16 @@ describe('tool result error notifications', () => {
   ])('leaves non-wrapper text unchanged: %s', async (text) => {
     const stored = await new NotificationManager().addError(detect(text));
     expect(stored?.message).toBe(text);
+  });
+
+  it('deduplicates by tool use ID, not the shared toolUseResult string', async () => {
+    const manager = new NotificationManager();
+    await manager.addError(detect('First failure', 'first'));
+    await manager.addError(detect('Second failure', 'second'));
+    await manager.addError(detect('Repeated result', 'first'));
+
+    const { notifications } = await manager.getNotifications();
+    expect(notifications.map((n) => n.message)).toEqual(['Second failure', 'First failure']);
   });
 
   it('keeps native ignore rules and throttling keyed on the original text', async () => {
