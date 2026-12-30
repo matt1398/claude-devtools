@@ -468,11 +468,12 @@ export class NotificationManager extends EventEmitter {
       }
     }
 
-    const storedNotification: StoredNotification = {
-      ...error,
+    const { notificationMessage, ...details } = error;
+    const storedNotification: StoredNotification = Object.assign(details, {
+      message: notificationMessage ?? error.message,
       isRead: false,
       createdAt: Date.now(),
-    };
+    });
 
     // Add to the beginning of the list (newest first)
     this.notifications.unshift(storedNotification);
@@ -490,7 +491,7 @@ export class NotificationManager extends EventEmitter {
 
     // Show native notification if enabled and not filtered
     if (await this.shouldNotify(error)) {
-      this.showNativeNotification(error);
+      this.showNativeNotification(storedNotification);
     }
 
     return storedNotification;
