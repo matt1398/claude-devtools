@@ -13,10 +13,11 @@ export function formatDuration(ms: number): string {
     return `${Math.round(ms)}ms`;
   }
   const seconds = ms / 1000;
-  if (seconds < 60) {
+  if (seconds < 59.95) {
     return `${seconds.toFixed(1)}s`;
   }
-  const minutes = Math.floor(seconds / 60);
-  const remainingSeconds = Math.round(seconds % 60);
+  const totalSeconds = Math.round(seconds);
+  const minutes = Math.floor(totalSeconds / 60);
+  const remainingSeconds = totalSeconds % 60;
   return `${minutes}m ${remainingSeconds}s`;
 }
