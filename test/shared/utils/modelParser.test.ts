@@ -61,6 +61,31 @@ describe('modelParser', () => {
       });
     });
 
+    it('should parse short format without minor or date: claude-sonnet-5', () => {
+      const result = parseModelString('claude-sonnet-5');
+      expect(result).toEqual({
+        name: 'sonnet5',
+        family: 'sonnet',
+        majorVersion: 5,
+        minorVersion: null,
+      });
+    });
+
+    it('should parse short format for other families: claude-opus-5', () => {
+      const result = parseModelString('claude-opus-5');
+      expect(result).toEqual({
+        name: 'opus5',
+        family: 'opus',
+        majorVersion: 5,
+        minorVersion: null,
+      });
+    });
+
+    it('should return null for short format with non-numeric major version', () => {
+      expect(parseModelString('claude-sonnet-x')).toBeNull();
+      expect(parseModelString('claude-sonnet-5x')).toBeNull();
+    });
+
     // Old format tests: claude-{major}[-{minor}]-{family}-{date}
     it('should parse old format: claude-3-opus-20240229', () => {
       const result = parseModelString('claude-3-opus-20240229');
